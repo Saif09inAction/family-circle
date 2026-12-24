@@ -6,7 +6,7 @@ import type { AccountStatus } from "@/lib/types";
 
 const resetSchema = z.object({
   newPassword: z.string().min(8, "Password must be at least 8 characters.").max(128),
-  requireChangeOnNextLogin: z.boolean().default(true),
+  requireChangeOnNextLogin: z.boolean().default(false),
 });
 
 export async function POST(

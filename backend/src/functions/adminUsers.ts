@@ -12,7 +12,7 @@ const createUserSchema = z.object({
   familyId: z.string().trim().min(1).nullable().optional(),
   role: z.enum(["SUPER_ADMIN", "FAMILY_ADMIN", "MEMBER"]).default("MEMBER"),
   accountStatus: z.enum(["ACTIVE", "DISABLED", "PENDING_PASSWORD_CHANGE"]).default("ACTIVE"),
-  mustChangePassword: z.boolean().default(true),
+  mustChangePassword: z.boolean().default(false),
   profileImage: z.string().url().nullable().optional(),
   email: z.string().email().optional(), // Only used when creating a SUPER_ADMIN
 });

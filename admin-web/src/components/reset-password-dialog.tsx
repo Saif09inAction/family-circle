@@ -18,7 +18,7 @@ export function ResetPasswordDialog({ user, onClose, onResetComplete }: ResetPas
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [requireChange, setRequireChange] = useState(true);
+  const [requireChange, setRequireChange] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

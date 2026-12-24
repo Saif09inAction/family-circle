@@ -100,18 +100,20 @@ class FamilyCircleRepository(
         }
         user.updatePassword(newPassword).await()
 
-        // Notify backend to clear mustChangePassword claim & update accountStatus -> ACTIVE
-        runCatching {
-            functions.getHttpsCallable("completePasswordChange").call().await()
-        }
-        user.getIdToken(true).await()
-
+        // Update Firestore timestamp immediately (optional callable runs best-effort without blocking)
         db.collection("users").document(user.uid).update(
             mapOf(
                 "lastPasswordChangeAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
         ).await()
+
+        runCatching {
+            kotlinx.coroutines.withTimeout(3000L) {
+                functions.getHttpsCallable("completePasswordChange").call().await()
+            }
+        }
+        runCatching { user.getIdToken(true).await() }
     }
 
     suspend fun requestPasswordReset(rawPhone: String): Result<String> = runCatching {

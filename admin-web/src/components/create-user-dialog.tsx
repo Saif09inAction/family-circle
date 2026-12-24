@@ -31,7 +31,7 @@ export function CreateUserDialog({ open, onClose, families, onCreated }: CreateU
   const [profileImage, setProfileImage] = useState("");
   const [role, setRole] = useState<"MEMBER" | "FAMILY_ADMIN">("MEMBER");
   const [accountStatus, setAccountStatus] = useState<"ACTIVE" | "DISABLED">("ACTIVE");
-  const [mustChangePassword, setMustChangePassword] = useState(true);
+  const [mustChangePassword, setMustChangePassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -45,7 +45,7 @@ export function CreateUserDialog({ open, onClose, families, onCreated }: CreateU
     setProfileImage("");
     setRole("MEMBER");
     setAccountStatus("ACTIVE");
-    setMustChangePassword(true);
+    setMustChangePassword(false);
     setError(null);
   }
 

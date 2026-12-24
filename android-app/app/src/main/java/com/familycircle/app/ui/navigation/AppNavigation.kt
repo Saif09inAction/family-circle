@@ -110,18 +110,6 @@ fun AppNavigation() {
         return
     }
 
-    // Force password change on first login if required by admin
-    if (activeUser.mustChangePassword) {
-        ChangePasswordScreen(
-            repository = repository,
-            isFirstLogin = true,
-            onComplete = {
-                currentUser = activeUser.copy(mustChangePassword = false, accountStatus = "ACTIVE")
-            }
-        )
-        return
-    }
-
     if (showPermissionsScreen) {
         PermissionsCenterScreen(
             currentUser = activeUser,
