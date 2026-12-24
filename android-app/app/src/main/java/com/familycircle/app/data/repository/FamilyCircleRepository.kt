@@ -119,7 +119,7 @@ class FamilyCircleRepository(
         val res = functions.getHttpsCallable("requestPasswordReset")
             .call(mapOf("phoneNumber" to normalized))
             .await()
-        val map = res.data as? Map<*, *>
+        val map = res.getData() as? Map<*, *>
         (map?.get("message") as? String)
             ?: "Your administrator has been notified to reset your password."
     }
