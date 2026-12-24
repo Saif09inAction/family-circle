@@ -1,0 +1,21 @@
+# Secrets & local configs
+.env
+.env.local
+.env.*.local
+local.properties
+google-services.json
+*serviceAccount*.json
+*-adminsdk-*.json
+
+# Build artifacts
+node_modules/
+.next/
+dist/
+lib/
+build/
+.gradle/
+.idea/
+*.iml
+.DS_Store
+firebase-debug.log
+firebase-debug.*.log

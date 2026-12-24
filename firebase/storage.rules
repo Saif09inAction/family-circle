@@ -1,0 +1,75 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() && request.auth.token.role == 'SUPER_ADMIN';
+    }
+
+    function isInFamily(familyId) {
+      return isSignedIn()
+        && request.auth.token.familyId == familyId;
+    }
+
+    function isActiveUser() {
+      return isSignedIn()
+        && request.auth.token.accountStatus != 'DISABLED'
+        && request.auth.token.accountStatus != 'DELETED';
+    }
+
+    function isValidImage() {
+      return request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|jpg|png|webp|heic)');
+    }
+
+    function isValidAudio() {
+      return request.resource.size <= 15 * 1024 * 1024
+        && request.resource.contentType.matches('audio/(mp4|m4a|aac|mpeg|ogg|webm|3gpp|x-m4a)');
+    }
+
+    // User profile avatars
+    // Users can upload their own avatar; family members & admins can read.
+    match /profiles/{userId}/{fileName} {
+      allow read: if isActiveUser() && (
+        request.auth.uid == userId
+        || isSuperAdmin()
+        || (
+          firestore.get(/databases/(default)/documents/users/$(userId)).data.familyId != null
+          && firestore.get(/databases/(default)/documents/users/$(userId)).data.familyId == request.auth.token.familyId
+        )
+      );
+      allow write: if isActiveUser()
+        && (request.auth.uid == userId || isSuperAdmin())
+        && isValidImage();
+      allow delete: if isActiveUser()
+        && (request.auth.uid == userId || isSuperAdmin());
+    }
+
+    // Private family chat media (images & voice messages)
+    // Strictly restricted to authorized members of that family group.
+    // Super admins CANNOT read private family chat media unless they belong to that family.
+    match /families/{familyId}/chat/{mediaType}/{fileName} {
+      allow read: if isActiveUser() && isInFamily(familyId);
+      allow create: if isActiveUser()
+        && isInFamily(familyId)
+        && (
+          (mediaType == 'images' && isValidImage())
+          || (mediaType == 'voice' && isValidAudio())
+        );
+      allow update: if false;
+      allow delete: if isActiveUser()
+        && isInFamily(familyId)
+        && resource.metadata.senderId == request.auth.uid;
+    }
+
+    // Deny everything else by default
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

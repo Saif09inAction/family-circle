@@ -1,0 +1,4 @@
+# Copy to local.properties and fill in your local SDK path and Google Maps API key.
+# NEVER commit local.properties!
+sdk.dir=/Users/YOUR_NAME/Library/Android/sdk
+MAPS_API_KEY=YOUR_RESTRICTED_GOOGLE_MAPS_ANDROID_API_KEY

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FamilyCircle</string>
+    <string name="channel_location_name">Live Location Sharing</string>
+    <string name="channel_location_desc">Keeps your family updated with your location while sharing is enabled.</string>
+    <string name="channel_sos_name">Emergency SOS Alerts</string>
+    <string name="channel_sos_desc">High-priority alerts when a family member triggers an emergency SOS.</string>
+    <string name="channel_general_name">Family Chat &amp; Updates</string>
+    <string name="channel_general_desc">Messages and account updates from your private family circle.</string>
+</resources>

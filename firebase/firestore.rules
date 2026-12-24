@@ -1,0 +1,598 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — FamilyCircle
+// ===============================================================
+//
+// Auth Custom Claims (set exclusively via Firebase Admin SDK / Cloud Functions):
+//   - role: 'SUPER_ADMIN' | 'FAMILY_ADMIN' | 'MEMBER'
+//   - familyId: string | null
+//   - accountStatus: 'ACTIVE' | 'DISABLED' | 'PENDING_PASSWORD_CHANGE'
+//   - mustChangePassword: bool
+//
+// Collection: users/{uid}
+// Document ID: Firebase Auth UID
+// Note: Profile PII (email, phoneNumber, fcmTokens, permissionStatus) coexists
+//   with display fields. Client read access is scoped to owner, SUPER_ADMIN,
+//   and same non-null family members per product requirements.
+//   Recommended future hardening: split PII into users_private/{uid}.
+// Fields:
+//   - uid: string (immutable, Admin SDK only)
+//   - userId: string (immutable E.164 display ID, Admin SDK only)
+//   - name: string (required, 2..100 chars, owner-editable)
+//   - phoneNumber: string (immutable E.164, Admin SDK only)
+//   - email: string (immutable, Admin SDK only)
+//   - profileImage: string | null (optional, <= 2048 chars, https/http/gs URL, owner-editable)
+//   - familyId: string | null (immutable, Admin SDK only)
+//   - familyName: string | null (immutable, Admin SDK only)
+//   - role: string enum (immutable, Admin SDK only)
+//   - accountStatus: string enum (immutable, Admin SDK only)
+//   - mustChangePassword: bool (immutable, Admin SDK only)
+//   - locationSharingEnabled: bool (required, owner-editable)
+//   - isOnline: bool (required, owner-editable)
+//   - lastSeen: timestamp | null (optional, <= request.time + 5m, owner-editable)
+//   - fcmTokens: list<string> (optional, <= 20 items, owner-editable)
+//   - permissionStatus: map (optional, fixed boolean keys + optional updatedAt, owner-editable)
+//   - phoneVisibleToFamily: bool (optional, owner-editable)
+//   - createdAt: timestamp (immutable, Admin SDK only)
+//   - updatedAt: timestamp | null (optional, <= request.time + 5m, owner-editable)
+//   - lastPasswordChangeAt: timestamp | null (optional, <= request.time + 5m, owner-editable)
+//
+// Collection: families/{familyId}
+// Document ID: familyId
+// Access: Read-only operational metadata (familyName, adminIds, memberIds,
+//   messageCount, lastMessageAt, lastActivityType, createdAt, updatedAt).
+//   All writes are Admin SDK / Cloud Functions only.
+//
+// Subcollection: families/{familyId}/messages/{messageId}
+// Document ID: messageId
+// Privacy Policy: Strictly private to active members with token.familyId == familyId.
+//   SUPER_ADMIN has NO silent read/write access unless they belong to this family.
+// Fields:
+//   - messageId: string (optional, 1..128 chars, == path messageId)
+//   - senderId: string (required, immutable, == request.auth.uid on create)
+//   - senderName: string | null (optional, <= 100 chars)
+//   - senderPhoto: string | null (optional, <= 2048 chars, https/http/gs URL)
+//   - messageType: string enum ['text','image','voice','location','live_location','system'] (required, immutable)
+//   - content: string (required, <= 4000 chars, sender-editable)
+//   - mediaUrl: string | null (optional, <= 2048 chars, https/http/gs URL, sender-editable)
+//   - replyToId: string | null (optional, <= 128 chars)
+//   - latitude: number | null (optional, -90..90, paired with longitude)
+//   - longitude: number | null (optional, -180..180, paired with latitude)
+//   - liveLocationEndsAt: timestamp | null (optional, sender-editable)
+//   - audioDurationMs: number | null (optional, 0..3600000)
+//   - timestamp: timestamp (required, immutable, == request.time on create)
+//   - readBy: list<string> (required, <= 50 on create containing only sender, <= 200 on update)
+//   - isDeleted: bool (optional, false on create, sender-editable)
+//   - updatedAt: timestamp | null (optional, <= request.time + 5m, sender-editable)
+//
+// Collection: locations/{uid}
+// Document ID: Firebase Auth UID (matches userId)
+// Fields:
+//   - userId: string (required, immutable, == uid == request.auth.uid)
+//   - displayUserId: string | null (optional, <= 30 chars)
+//   - familyId: string | null (required, == token.familyId)
+//   - latitude: number (required, -90..90)
+//   - longitude: number (required, -180..180)
+//   - accuracy: number | null (optional, 0..1000000)
+//   - batteryPercentage: number | null (optional, 0..100)
+//   - address: string | null (optional, <= 300 chars)
+//   - sharingEnabled: bool (required)
+//   - isEmergency: bool (required)
+//   - updatedAt: timestamp (required, == request.time)
+//
+// Collection: sos_alerts/{alertId}
+// Document ID: alertId
+// Fields:
+//   - alertId: string (optional, 1..128 chars, == path alertId, immutable)
+//   - senderId: string (required, immutable, == request.auth.uid on create)
+//   - senderName: string | null (optional, <= 100 chars, immutable)
+//   - senderPhone: string | null (optional, <= 25 chars, immutable)
+//   - familyId: string (required, non-empty, immutable, == token.familyId on create)
+//   - latitude: number (required, -90..90)
+//   - longitude: number (required, -180..180)
+//   - accuracy: number | null (optional, 0..1000000)
+//   - address: string | null (optional, <= 300 chars)
+//   - message: string (required, <= 500 chars)
+//   - status: string enum ['ACTIVE','RESOLVED','CANCELLED'] (required, 'ACTIVE' on create)
+//   - createdAt: timestamp (required, immutable, == request.time on create)
+//   - updatedAt: timestamp | null (optional, <= request.time + 5m)
+//   - resolvedAt: timestamp | null (null on create, timestamp on resolve/cancel)
+//   - resolvedBy: string | null (null on create, == request.auth.uid on resolve/cancel)
+//   - resolutionNote: string | null (optional, <= 300 chars, null on create)
+//
+// Collection: notifications/{notificationId}
+// Document ID: notificationId
+// Access: Read by recipient only; update ONLY 'read' boolean.
+//   Create / Delete are Cloud Functions / Admin SDK only.
+//
+// Collection: audit_logs/{logId}
+// Document ID: logId
+// Access: Read by SUPER_ADMIN only.
+//   Create / Update / Delete are Cloud Functions / Admin SDK only.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Core Auth & RBAC Helpers (Trusted Custom Claims Only)
+    // ===============================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isActiveUser() {
+      return isSignedIn()
+        && ('accountStatus' in request.auth.token)
+        && request.auth.token.accountStatus in ['ACTIVE', 'PENDING_PASSWORD_CHANGE'];
+    }
+
+    function isOwner(uid) {
+      return isActiveUser() && request.auth.uid == uid;
+    }
+
+    function isSuperAdmin() {
+      return isActiveUser()
+        && ('role' in request.auth.token)
+        && request.auth.token.role == 'SUPER_ADMIN';
+    }
+
+    function isInFamily(familyId) {
+      return isActiveUser()
+        && familyId is string
+        && familyId.size() > 0
+        && ('familyId' in request.auth.token)
+        && request.auth.token.familyId is string
+        && request.auth.token.familyId.size() > 0
+        && request.auth.token.familyId == familyId;
+    }
+
+    // ===============================================================
+    // Generic Validation Helpers
+    // ===============================================================
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function affectedKeysOnly(fields) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidUrl(url) {
+      return url is string
+        && url.size() > 0
+        && url.size() <= 2048
+        && (url.matches('^https://.*') || url.matches('^http://.*') || url.matches('^gs://.*'));
+    }
+
+    function isValidOptionalNullableUrl(data, field) {
+      return !(field in data) || data[field] == null || isValidUrl(data[field]);
+    }
+
+    function isValidOptionalNullableString(data, field, maxLen) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalNullableTimestamp(data, field) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is timestamp && data[field] <= request.time + duration.value(5, 'm'));
+    }
+
+    function isValidOptionalNullableNumber(data, field, minVal, maxVal) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    function validCoords(lat, lng) {
+      return lat is number
+        && lat >= -90
+        && lat <= 90
+        && lng is number
+        && lng >= -180
+        && lng <= 180;
+    }
+
+    function isValidOptionalCoords(data) {
+      let hasLat = ('latitude' in data) && data.latitude != null;
+      let hasLng = ('longitude' in data) && data.longitude != null;
+      return (!hasLat && !hasLng)
+        || (hasLat && hasLng && validCoords(data.latitude, data.longitude));
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update where applicable)
+    // ===============================================================
+
+    function isValidPermissionStatus(ps) {
+      return ps is map
+        && ps.keys().hasOnly([
+          'foregroundLocation',
+          'backgroundLocation',
+          'preciseLocation',
+          'notifications',
+          'camera',
+          'microphone',
+          'photosMedia',
+          'batteryOptimizationIgnored',
+          'updatedAt'
+        ])
+        && (!('foregroundLocation' in ps) || ps.foregroundLocation is bool)
+        && (!('backgroundLocation' in ps) || ps.backgroundLocation is bool)
+        && (!('preciseLocation' in ps) || ps.preciseLocation is bool)
+        && (!('notifications' in ps) || ps.notifications is bool)
+        && (!('camera' in ps) || ps.camera is bool)
+        && (!('microphone' in ps) || ps.microphone is bool)
+        && (!('photosMedia' in ps) || ps.photosMedia is bool)
+        && (!('batteryOptimizationIgnored' in ps) || ps.batteryOptimizationIgnored is bool)
+        && isValidOptionalNullableTimestamp(ps, 'updatedAt');
+    }
+
+    function isValidUserSelfUpdate(data) {
+      return affectedKeysOnly([
+          'name',
+          'profileImage',
+          'locationSharingEnabled',
+          'isOnline',
+          'lastSeen',
+          'fcmTokens',
+          'permissionStatus',
+          'phoneVisibleToFamily',
+          'updatedAt',
+          'lastPasswordChangeAt'
+        ])
+        && areImmutableFieldsUnchanged([
+          'uid',
+          'userId',
+          'phoneNumber',
+          'email',
+          'familyId',
+          'familyName',
+          'role',
+          'accountStatus',
+          'mustChangePassword',
+          'createdAt',
+          'password'
+        ])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && isValidOptionalNullableUrl(data, 'profileImage')
+        && data.locationSharingEnabled is bool
+        && data.isOnline is bool
+        && isValidOptionalNullableTimestamp(data, 'lastSeen')
+        && (!('fcmTokens' in data) || isValidList(data.fcmTokens, 20))
+        && (!('permissionStatus' in data) || data.permissionStatus == null || isValidPermissionStatus(data.permissionStatus))
+        && (!('phoneVisibleToFamily' in data) || data.phoneVisibleToFamily is bool)
+        && isValidOptionalNullableTimestamp(data, 'updatedAt')
+        && isValidOptionalNullableTimestamp(data, 'lastPasswordChangeAt');
+    }
+
+    function isValidMessageCreate(data, messageId) {
+      return hasOnlyAllowedFields(data, [
+          'messageId',
+          'senderId',
+          'senderName',
+          'senderPhoto',
+          'messageType',
+          'content',
+          'mediaUrl',
+          'replyToId',
+          'latitude',
+          'longitude',
+          'liveLocationEndsAt',
+          'audioDurationMs',
+          'timestamp',
+          'readBy',
+          'isDeleted',
+          'updatedAt'
+        ])
+        && hasRequiredFields(data, ['senderId', 'messageType', 'content', 'timestamp', 'readBy'])
+        && (!('messageId' in data) || (data.messageId is string && data.messageId.size() >= 1 && data.messageId.size() <= 128 && data.messageId == messageId))
+        && data.senderId == request.auth.uid
+        && isValidOptionalNullableString(data, 'senderName', 100)
+        && isValidOptionalNullableUrl(data, 'senderPhoto')
+        && data.messageType in ['text', 'image', 'voice', 'location', 'live_location', 'system']
+        && data.content is string && data.content.size() <= 4000
+        && isValidOptionalNullableUrl(data, 'mediaUrl')
+        && isValidOptionalNullableString(data, 'replyToId', 128)
+        && isValidOptionalCoords(data)
+        && (!('liveLocationEndsAt' in data) || data.liveLocationEndsAt == null || data.liveLocationEndsAt is timestamp)
+        && isValidOptionalNullableNumber(data, 'audioDurationMs', 0, 3600000)
+        && data.timestamp == request.time
+        && isValidList(data.readBy, 50)
+        && data.readBy.size() >= 1
+        && request.auth.uid in data.readBy
+        && data.readBy.toSet().hasOnly([request.auth.uid])
+        && (!('isDeleted' in data) || data.isDeleted == false)
+        && (!('updatedAt' in data) || data.updatedAt == null || data.updatedAt == request.time);
+    }
+
+    function isValidMessageReadReceipt(newData, oldData) {
+      return affectedKeysOnly(['readBy'])
+        && isValidList(newData.readBy, 200)
+        && request.auth.uid in newData.readBy
+        && (
+          !('readBy' in oldData)
+          || (
+            oldData.readBy is list
+            && newData.readBy.hasAll(oldData.readBy)
+            && newData.readBy.size() <= oldData.readBy.size() + 1
+            && newData.readBy.toSet().difference(oldData.readBy.toSet()).hasOnly([request.auth.uid])
+          )
+        );
+    }
+
+    function isValidMessageSenderUpdate(data) {
+      return affectedKeysOnly(['isDeleted', 'content', 'mediaUrl', 'liveLocationEndsAt', 'updatedAt'])
+        && areImmutableFieldsUnchanged(['messageId', 'senderId', 'messageType', 'timestamp'])
+        && (!('isDeleted' in data) || data.isDeleted is bool)
+        && data.content is string && data.content.size() <= 4000
+        && isValidOptionalNullableUrl(data, 'mediaUrl')
+        && (!('liveLocationEndsAt' in data) || data.liveLocationEndsAt == null || data.liveLocationEndsAt is timestamp)
+        && isValidOptionalNullableTimestamp(data, 'updatedAt');
+    }
+
+    function isValidLocation(data, uid) {
+      return hasOnlyAllowedFields(data, [
+          'userId',
+          'displayUserId',
+          'familyId',
+          'latitude',
+          'longitude',
+          'accuracy',
+          'batteryPercentage',
+          'address',
+          'sharingEnabled',
+          'isEmergency',
+          'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'userId',
+          'familyId',
+          'latitude',
+          'longitude',
+          'sharingEnabled',
+          'isEmergency',
+          'updatedAt'
+        ])
+        && data.userId == uid
+        && data.userId == request.auth.uid
+        && data.familyId == request.auth.token.get('familyId', null)
+        && (data.familyId == null || (data.familyId is string && data.familyId.size() <= 128))
+        && isValidOptionalNullableString(data, 'displayUserId', 30)
+        && validCoords(data.latitude, data.longitude)
+        && isValidOptionalNullableNumber(data, 'accuracy', 0, 1000000)
+        && isValidOptionalNullableNumber(data, 'batteryPercentage', 0, 100)
+        && isValidOptionalNullableString(data, 'address', 300)
+        && data.sharingEnabled is bool
+        && data.isEmergency is bool
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSosCreate(data, alertId) {
+      return hasOnlyAllowedFields(data, [
+          'alertId',
+          'senderId',
+          'senderName',
+          'senderPhone',
+          'familyId',
+          'latitude',
+          'longitude',
+          'accuracy',
+          'address',
+          'message',
+          'status',
+          'createdAt',
+          'updatedAt',
+          'resolvedAt',
+          'resolvedBy',
+          'resolutionNote'
+        ])
+        && hasRequiredFields(data, [
+          'senderId',
+          'familyId',
+          'latitude',
+          'longitude',
+          'message',
+          'status',
+          'createdAt'
+        ])
+        && (!('alertId' in data) || (data.alertId is string && data.alertId.size() >= 1 && data.alertId.size() <= 128 && data.alertId == alertId))
+        && data.senderId == request.auth.uid
+        && isValidOptionalNullableString(data, 'senderName', 100)
+        && isValidOptionalNullableString(data, 'senderPhone', 25)
+        && data.familyId is string && data.familyId.size() > 0 && data.familyId.size() <= 128
+        && data.familyId == request.auth.token.get('familyId', null)
+        && validCoords(data.latitude, data.longitude)
+        && isValidOptionalNullableNumber(data, 'accuracy', 0, 1000000)
+        && isValidOptionalNullableString(data, 'address', 300)
+        && data.message is string && data.message.size() <= 500
+        && data.status == 'ACTIVE'
+        && data.createdAt == request.time
+        && (!('updatedAt' in data) || data.updatedAt == null || data.updatedAt == request.time)
+        && (!('resolvedAt' in data) || data.resolvedAt == null)
+        && (!('resolvedBy' in data) || data.resolvedBy == null)
+        && (!('resolutionNote' in data) || data.resolutionNote == null);
+    }
+
+    function isValidSosSenderUpdate(data) {
+      return affectedKeysOnly([
+          'latitude',
+          'longitude',
+          'accuracy',
+          'address',
+          'message',
+          'status',
+          'resolvedAt',
+          'resolvedBy',
+          'resolutionNote',
+          'updatedAt'
+        ])
+        && areImmutableFieldsUnchanged([
+          'alertId',
+          'senderId',
+          'senderName',
+          'senderPhone',
+          'familyId',
+          'createdAt'
+        ])
+        && validCoords(data.latitude, data.longitude)
+        && isValidOptionalNullableNumber(data, 'accuracy', 0, 1000000)
+        && isValidOptionalNullableString(data, 'address', 300)
+        && data.message is string && data.message.size() <= 500
+        && data.status in ['ACTIVE', 'RESOLVED', 'CANCELLED']
+        && (
+          (data.status == 'ACTIVE'
+            && (!('resolvedBy' in data) || data.resolvedBy == null)
+            && (!('resolvedAt' in data) || data.resolvedAt == null))
+          || (data.status in ['RESOLVED', 'CANCELLED']
+            && ('resolvedBy' in data)
+            && data.resolvedBy == request.auth.uid
+            && isValidOptionalNullableTimestamp(data, 'resolvedAt'))
+        )
+        && isValidOptionalNullableString(data, 'resolutionNote', 300)
+        && isValidOptionalNullableTimestamp(data, 'updatedAt');
+    }
+
+    function isValidSosAdminResolve(data) {
+      return affectedKeysOnly(['status', 'resolvedAt', 'resolvedBy', 'resolutionNote', 'updatedAt'])
+        && areImmutableFieldsUnchanged([
+          'alertId',
+          'senderId',
+          'senderName',
+          'senderPhone',
+          'familyId',
+          'latitude',
+          'longitude',
+          'accuracy',
+          'address',
+          'message',
+          'createdAt'
+        ])
+        && data.status == 'RESOLVED'
+        && ('resolvedBy' in data)
+        && data.resolvedBy == request.auth.uid
+        && isValidOptionalNullableTimestamp(data, 'resolvedAt')
+        && isValidOptionalNullableString(data, 'resolutionNote', 300)
+        && isValidOptionalNullableTimestamp(data, 'updatedAt');
+    }
+
+    function isValidNotificationReadUpdate(data) {
+      return affectedKeysOnly(['read'])
+        && data.read is bool;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. User profiles
+    match /users/{uid} {
+      allow read: if isActiveUser() && (
+        request.auth.uid == uid
+        || isSuperAdmin()
+        || isInFamily(resource.data.familyId)
+      );
+      allow create, delete: if false; // Admin SDK / Cloud Functions only
+      allow update: if isOwner(uid) && isValidUserSelfUpdate(request.resource.data);
+    }
+
+    // 2. Family operational metadata (NO private chat messages here)
+    match /families/{familyId} {
+      allow read: if isActiveUser() && (isSuperAdmin() || isInFamily(familyId));
+      allow create, update, delete: if false; // Admin SDK / Cloud Functions only
+
+      // 3. Private family chat messages
+      // CRITICAL PRIVACY POLICY: SUPER_ADMIN does NOT have silent read/write access.
+      match /messages/{messageId} {
+        allow read: if isInFamily(familyId);
+        allow create: if isInFamily(familyId)
+          && isValidMessageCreate(request.resource.data, messageId);
+        allow update: if isInFamily(familyId) && (
+          isValidMessageReadReceipt(request.resource.data, resource.data)
+          || (
+            resource.data.senderId == request.auth.uid
+            && isValidMessageSenderUpdate(request.resource.data)
+          )
+        );
+        allow delete: if isInFamily(familyId)
+          && resource.data.senderId == request.auth.uid;
+      }
+    }
+
+    // 4. Live user locations
+    match /locations/{uid} {
+      allow read: if isActiveUser() && (
+        request.auth.uid == uid
+        || isSuperAdmin()
+        || isInFamily(resource.data.familyId)
+      );
+      allow create: if isOwner(uid) && isValidLocation(request.resource.data, uid);
+      allow update: if isOwner(uid)
+        && isValidLocation(request.resource.data, uid)
+        && request.resource.data.userId == resource.data.userId;
+      allow delete: if false; // Admin SDK only
+    }
+
+    // 5. Emergency SOS alerts
+    match /sos_alerts/{alertId} {
+      allow read: if isActiveUser() && (
+        isSuperAdmin()
+        || resource.data.senderId == request.auth.uid
+        || isInFamily(resource.data.familyId)
+      );
+      allow create: if isActiveUser() && isValidSosCreate(request.resource.data, alertId);
+      allow update: if isActiveUser()
+        && resource.data.status == 'ACTIVE'
+        && (
+          (
+            resource.data.senderId == request.auth.uid
+            && isValidSosSenderUpdate(request.resource.data)
+          )
+          || (
+            isSuperAdmin()
+            && isValidSosAdminResolve(request.resource.data)
+          )
+        );
+      allow delete: if false; // Preserve emergency history
+    }
+
+    // 6. User notifications
+    match /notifications/{notificationId} {
+      allow read: if isActiveUser() && resource.data.recipientId == request.auth.uid;
+      allow update: if isActiveUser()
+        && resource.data.recipientId == request.auth.uid
+        && isValidNotificationReadUpdate(request.resource.data);
+      allow create, delete: if false; // Cloud Functions only
+    }
+
+    // 7. Administrative audit logs
+    match /audit_logs/{logId} {
+      allow read: if isSuperAdmin();
+      allow create, update, delete: if false; // Cloud Functions / Admin SDK only
+    }
+
+    // 8. Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
