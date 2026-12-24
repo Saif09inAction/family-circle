@@ -1,8 +1,8 @@
 /**
- * Normalizes a phone number into strict E.164 format (e.g. +919876543210).
- * Strips spaces, dashes, parentheses, and converts leading 00 to +.
+ * Flexibly normalizes a phone number into E.164 format.
+ * Country code is optional (defaults to +91 for 10-digit numbers).
  */
-export function normalizePhoneE164(raw: string): string {
+export function normalizePhoneE164(raw: string, defaultCountryCode = "91"): string {
   const trimmed = raw.trim();
   if (!trimmed) {
     throw new Error("Phone number is required.");
@@ -13,24 +13,30 @@ export function normalizePhoneE164(raw: string): string {
     cleaned = `+${cleaned.slice(2)}`;
   }
 
-  if (!cleaned.startsWith("+")) {
-    throw new Error("Phone number must include country code in E.164 format (e.g. +919876543210).");
+  if (cleaned.startsWith("+")) {
+    const digitsOnly = cleaned.slice(1);
+    if (!/^\d{7,15}$/.test(digitsOnly)) {
+      throw new Error("Invalid phone number.");
+    }
+    return `+${digitsOnly}`;
   }
 
-  const digitsOnly = cleaned.slice(1);
-  if (!/^\d{7,15}$/.test(digitsOnly)) {
-    throw new Error("Invalid phone number. Expected 7 to 15 digits after '+' country code.");
+  if (!/^\d{7,15}$/.test(cleaned)) {
+    throw new Error("Invalid phone number.");
   }
 
-  return `+${digitsOnly}`;
+  const noTrunkZero = cleaned.length === 11 && cleaned.startsWith("0") ? cleaned.slice(1) : cleaned;
+  if (noTrunkZero.length === 10) {
+    return `+${defaultCountryCode}${noTrunkZero}`;
+  }
+  return `+${noTrunkZero}`;
 }
 
 /**
  * Derives a deterministic internal Firebase Auth email from an E.164 phone number.
- * Allows password-based sign-in with phone number as User ID without SMS OTP.
  */
-export function phoneToAuthEmail(e164Phone: string): string {
-  const normalized = normalizePhoneE164(e164Phone);
+export function phoneToAuthEmail(rawPhone: string): string {
+  const normalized = normalizePhoneE164(rawPhone);
   const digits = normalized.slice(1);
   return `fc_${digits}@auth.familycircle.app`;
 }

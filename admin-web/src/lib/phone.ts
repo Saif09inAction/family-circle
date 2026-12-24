@@ -1,4 +1,4 @@
-export function normalizePhoneE164(raw: string): string {
+export function normalizePhoneE164(raw: string, defaultCountryCode = "91"): string {
   const trimmed = raw.trim();
   if (!trimmed) {
     throw new Error("Phone number is required.");
@@ -9,16 +9,24 @@ export function normalizePhoneE164(raw: string): string {
     cleaned = `+${cleaned.slice(2)}`;
   }
 
-  if (!cleaned.startsWith("+")) {
-    throw new Error("Include country code in E.164 format (e.g. +919876543210).");
+  if (cleaned.startsWith("+")) {
+    const digits = cleaned.slice(1);
+    if (!/^\d{7,15}$/.test(digits)) {
+      throw new Error("Enter a valid phone number.");
+    }
+    return `+${digits}`;
   }
 
-  const digits = cleaned.slice(1);
-  if (!/^\d{7,15}$/.test(digits)) {
-    throw new Error("Phone number must contain 7 to 15 digits after '+' country code.");
+  if (!/^\d{7,15}$/.test(cleaned)) {
+    throw new Error("Enter a valid phone number.");
   }
 
-  return `+${digits}`;
+  const noTrunkZero = cleaned.length === 11 && cleaned.startsWith("0") ? cleaned.slice(1) : cleaned;
+
+  if (noTrunkZero.length === 10) {
+    return `+${defaultCountryCode}${noTrunkZero}`;
+  }
+  return `+${noTrunkZero}`;
 }
 
 export function tryNormalizePhoneE164(raw: string): string {
@@ -29,7 +37,7 @@ export function tryNormalizePhoneE164(raw: string): string {
   }
 }
 
-export function phoneToAuthEmail(e164Phone: string): string {
-  const normalized = normalizePhoneE164(e164Phone);
+export function phoneToAuthEmail(rawPhone: string): string {
+  const normalized = normalizePhoneE164(rawPhone);
   return `fc_${normalized.slice(1)}@auth.familycircle.app`;
 }

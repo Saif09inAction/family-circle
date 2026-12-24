@@ -140,13 +140,13 @@ export function CreateUserDialog({ open, onClose, families, onCreated }: CreateU
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="cu-phone">Phone Number (E.164) *</Label>
+            <Label htmlFor="cu-phone">Phone Number *</Label>
             <Input
               id="cu-phone"
               required
               value={phoneNumber}
               onChange={(e) => setPhoneNumber(e.target.value)}
-              placeholder="+919876543210"
+              placeholder="9876543210 (country code optional)"
             />
           </div>
 

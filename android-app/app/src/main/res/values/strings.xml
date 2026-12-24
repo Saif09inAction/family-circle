@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">FamilyCircle</string>
+    <string name="app_name">Salmani</string>
     <string name="channel_location_name">Live Location Sharing</string>
     <string name="channel_location_desc">Keeps your family updated with your location while sharing is enabled.</string>
     <string name="channel_sos_name">Emergency SOS Alerts</string>

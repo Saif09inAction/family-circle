@@ -33,6 +33,7 @@ import com.familycircle.app.ui.chat.ChatScreen
 import com.familycircle.app.ui.map.MapScreen
 import com.familycircle.app.ui.settings.PermissionsCenterScreen
 import com.familycircle.app.ui.settings.SettingsScreen
+import com.familycircle.app.ui.splash.SplashScreen
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.flow.flowOf
 
@@ -46,6 +47,7 @@ enum class MainTab(val route: String, val label: String, val icon: ImageVector) 
 @Composable
 fun AppNavigation() {
     val repository = remember { FamilyCircleRepository() }
+    var showSplash by remember { mutableStateOf(true) }
     var authChecked by remember { mutableStateOf(false) }
     var isAuthenticated by remember { mutableStateOf(FirebaseAuth.getInstance().currentUser != null) }
     var currentUser by remember { mutableStateOf<FamilyMember?>(null) }
@@ -82,6 +84,11 @@ fun AppNavigation() {
             val uid = activeUser?.uid ?: ""
             mutableStateOf(state.value.count { it.senderId != uid && !it.readBy.contains(uid) && !it.isDeleted })
         }
+    }
+
+    if (showSplash) {
+        SplashScreen(onFinished = { showSplash = false })
+        return
     }
 
     if (!authChecked) {
