@@ -31,7 +31,7 @@ export default function LiveMapPage() {
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const mapsApiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
+  const mapsApiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim().replace(/^["']|["']$/g, "");
   const hasMapsKey = Boolean(mapsApiKey && mapsApiKey !== "your_google_maps_js_api_key");
 
   useEffect(() => {

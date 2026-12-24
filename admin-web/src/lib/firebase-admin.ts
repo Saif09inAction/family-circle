@@ -5,9 +5,11 @@ function initAdmin() {
     return admin.app();
   }
 
-  const projectId = process.env.FIREBASE_PROJECT_ID || process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
-  const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
-  const rawPrivateKey = process.env.FIREBASE_PRIVATE_KEY;
+  const clean = (v?: string) => v?.trim().replace(/^["']|["']$/g, "");
+
+  const projectId = clean(process.env.FIREBASE_PROJECT_ID || process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID);
+  const clientEmail = clean(process.env.FIREBASE_CLIENT_EMAIL);
+  const rawPrivateKey = clean(process.env.FIREBASE_PRIVATE_KEY);
 
   if (projectId && clientEmail && rawPrivateKey) {
     const privateKey = rawPrivateKey.replace(/\\n/g, "\n");
